@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Route Planner PoC - TMap API 검증</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; color: #333; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        h1 { font-size: 20px; margin-bottom: 4px; }
+        .subtitle { color: #888; font-size: 13px; margin-bottom: 20px; }
+
+        .grid { display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
+        .panel { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+        .panel h2 { font-size: 15px; margin-bottom: 12px; color: #222; }
+
+        label { display: block; font-size: 12px; color: #666; margin-bottom: 4px; margin-top: 10px; }
+        label:first-child { margin-top: 0; }
+        input, select { width: 100%; padding: 8px 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 13px; }
+        input:focus, select:focus { outline: none; border-color: #22c55e; }
+
+        .preset-row { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
+        .preset-btn { padding: 4px 10px; border: 1px solid #ddd; border-radius: 14px; font-size: 11px; cursor: pointer; background: #fff; white-space: nowrap; }
+        .preset-btn:hover { border-color: #22c55e; color: #22c55e; }
+
+        .btn { width: 100%; padding: 10px; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; margin-top: 12px; }
+        .btn-primary { background: #22c55e; color: #fff; }
+        .btn-primary:hover { background: #16a34a; }
+        .btn-primary:disabled { background: #ccc; cursor: not-allowed; }
+        .btn-secondary { background: #3b82f6; color: #fff; }
+        .btn-secondary:hover { background: #2563eb; }
+        .btn-secondary:disabled { background: #ccc; cursor: not-allowed; }
+
+        .status { margin-top: 12px; padding: 10px; border-radius: 8px; font-size: 12px; line-height: 1.6; }
+        .status.info { background: #eff6ff; color: #1e40af; }
+        .status.success { background: #f0fdf4; color: #166534; }
+        .status.error { background: #fef2f2; color: #991b1b; }
+
+        .result-panel { max-height: calc(100vh - 80px); overflow-y: auto; }
+        canvas { border-radius: 8px; }
+
+        .poi-list { margin-top: 12px; }
+        .poi-item { padding: 10px; border: 1px solid #eee; border-radius: 8px; margin-bottom: 8px; font-size: 12px; }
+
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+        .badge-green { background: #dcfce7; color: #166534; }
+
+        .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+        .stat { padding: 8px; background: #f9fafb; border-radius: 6px; text-align: center; }
+        .stat .val { font-size: 18px; font-weight: 700; color: #22c55e; }
+        .stat .label { font-size: 11px; color: #888; }
+
+        .raw-toggle { font-size: 11px; color: #3b82f6; cursor: pointer; margin-top: 8px; display: inline-block; }
+        .raw-box { display: none; margin-top: 8px; padding: 10px; background: #1e1e1e; color: #d4d4d4; border-radius: 8px; font-size: 11px; font-family: monospace; max-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+        .raw-box.open { display: block; }
+
+        .step-indicator { display: flex; gap: 8px; margin-bottom: 16px; }
+        .step { flex: 1; padding: 8px; text-align: center; border-radius: 8px; font-size: 12px; font-weight: 600; background: #f3f4f6; color: #999; }
+        .step.active { background: #22c55e; color: #fff; }
+        .step.done { background: #bbf7d0; color: #166534; }
+
+        .keyword-row { display: flex; gap: 6px; margin-top: 8px; }
+        .keyword-btn { padding: 4px 12px; border: 1px solid #ddd; border-radius: 14px; font-size: 12px; cursor: pointer; background: #fff; }
+        .keyword-btn.active { border-color: #22c55e; background: #f0fdf4; color: #22c55e; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Route Planner PoC</h1>
+    <p class="subtitle">TMap 자동차 경로안내 + POI 경로 반경 검색 API 검증</p>
+
+    <div class="step-indicator">
+        <div class="step" id="step1">1. 경로 조회</div>
+        <div class="step" id="step2">2. POI 검색</div>
+    </div>
+
+    <div class="grid">
+        <!-- Left Panel: Controls -->
+        <div>
+            <div class="panel">
+                <h2>출발지 / 도착지</h2>
+
+                <label>프리셋</label>
+                <div class="preset-row">
+                    <button class="preset-btn" onclick="setPreset('seoul-busan')">서울→부산</button>
+                    <button class="preset-btn" onclick="setPreset('seoul-gangneung')">서울→강릉</button>
+                    <button class="preset-btn" onclick="setPreset('seoul-gwangju')">서울→광주</button>
+                    <button class="preset-btn" onclick="setPreset('daejeon-busan')">대전→부산</button>
+                    <button class="preset-btn" onclick="setPreset('suwon-daegu')">수원→대구</button>
+                </div>
+
+                <label>출발지 이름</label>
+                <input id="startName" value="서울 종로구">
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+                    <div><label>위도 (Y)</label><input id="startY" value="37.5665"></div>
+                    <div><label>경도 (X)</label><input id="startX" value="126.9780"></div>
+                </div>
+
+                <label>도착지 이름</label>
+                <input id="endName" value="부산 해운대">
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+                    <div><label>위도 (Y)</label><input id="endY" value="35.1587"></div>
+                    <div><label>경도 (X)</label><input id="endX" value="129.1604"></div>
+                </div>
+
+                <label>경로 탐색 옵션</label>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px;">
+                    <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;">
+                        <input type="radio" name="searchOption" value="0"> 교통최적+추천
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;">
+                        <input type="radio" name="searchOption" value="1"> 교통최적+무료
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;">
+                        <input type="radio" name="searchOption" value="2"> 교통최적+최소시간
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;">
+                        <input type="radio" name="searchOption" value="3"> 교통최적+무료우선
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;">
+                        <input type="radio" name="searchOption" value="4" checked> 교통최적+고속도로우선
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;">
+                        <input type="radio" name="searchOption" value="10"> 최단거리
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;">
+                        <input type="radio" name="searchOption" value="12"> 이면도로 회피
+                    </label>
+                </div>
+
+                <button class="btn btn-primary" id="btnRoute" onclick="searchRoute()">경로 조회 (Step 1)</button>
+                <div id="routeStatus"></div>
+            </div>
+
+            <div class="panel" style="margin-top:12px;">
+                <h2>POI 경로 반경 검색</h2>
+
+                <label>검색 방식</label>
+                <div class="keyword-row">
+                    <button class="keyword-btn active" onclick="setCategory(this, 'C01', '휴게소')">휴게소 (C01)</button>
+                    <button class="keyword-btn" onclick="setCategory(this, 'C03', 'EV충전소')">EV충전소 (C03)</button>
+                    <button class="keyword-btn" onclick="setCategory(this, '', '휴게소')">키워드: 휴게소</button>
+                    <button class="keyword-btn" onclick="setCategory(this, '', '충전소')">키워드: 충전소</button>
+                </div>
+                <input id="keyword" value="휴게소" style="margin-top:8px;" placeholder="키워드 (카테고리 미사용 시)">
+                <input id="category" value="C01" style="margin-top:4px;" placeholder="카테고리 코드 (C01, C03 등)">
+
+                <label>방향 필터</label>
+                <select id="direction">
+                    <option value="right" selected>right - 진행방향만 (진입 가능)</option>
+                    <option value="all">all - 양방향 (상행+하행)</option>
+                </select>
+
+                <label>검색 반경</label>
+                <select id="radius">
+                    <option value="0.1">100m</option>
+                    <option value="0.2">200m</option>
+                    <option value="0.5">500m</option>
+                    <option value="1" selected>1 km</option>
+                    <option value="2">2 km</option>
+                    <option value="5">5 km</option>
+                </select>
+
+                <button class="btn btn-secondary" id="btnPoi" onclick="searchPoi()" disabled>POI 검색 (Step 2)</button>
+                <button class="btn btn-secondary" id="btnCombined" onclick="searchCombined()" disabled style="margin-top:6px;background:#8b5cf6;">휴게소+충전소 결합 검색</button>
+                <div id="poiStatus"></div>
+            </div>
+        </div>
+
+        <!-- Right Panel: Results -->
+        <div class="result-panel">
+            <div class="panel">
+                <h2>경로 시각화</h2>
+                <div style="width:100%;height:400px;background:#e5e7eb;border-radius:8px;position:relative;overflow:hidden;">
+                    <canvas id="mapCanvas" width="800" height="400"></canvas>
+                    <div id="mapMsg" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#999;font-size:13px;">경로를 조회하면 여기에 표시됩니다</div>
+                </div>
+
+                <div class="stats" id="routeStats" style="display:none;">
+                    <div class="stat"><div class="val" id="statDist">-</div><div class="label">총 거리</div></div>
+                    <div class="stat"><div class="val" id="statTime">-</div><div class="label">예상 시간</div></div>
+                    <div class="stat"><div class="val" id="statHighway">-</div><div class="label">고속도로 포함</div></div>
+                    <div class="stat"><div class="val" id="statCoords">-</div><div class="label">좌표 수 (전체/고속)</div></div>
+                </div>
+            </div>
+
+            <div class="panel" style="margin-top:12px;" id="poiResultPanel" hidden>
+                <h2>POI 검색 결과 <span class="badge badge-green" id="poiCount"></span></h2>
+                <div class="poi-list" id="poiList"></div>
+                <span class="raw-toggle" onclick="toggleRaw('poiRaw')">원본 응답 보기</span>
+                <div class="raw-box" id="poiRaw"></div>
+            </div>
+
+            <div class="panel" style="margin-top:12px;" id="rawRoutePanel" hidden>
+                <h2>경로 응답 요약</h2>
+                <span class="raw-toggle" onclick="toggleRaw('routeRaw')">LineString 보기</span>
+                <div class="raw-box" id="routeRaw"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const PRESETS = {
+    'seoul-busan': { startName:'서울 종로구', startY:'37.5665', startX:'126.9780', endName:'부산 해운대', endY:'35.1587', endX:'129.1604' },
+    'seoul-gangneung': { startName:'서울 강남구', startY:'37.4979', startX:'127.0276', endName:'강릉 경포대', endY:'37.7955', endX:'128.8960' },
+    'seoul-gwangju': { startName:'서울 종로구', startY:'37.5665', startX:'126.9780', endName:'광주 충장로', endY:'35.1496', endX:'126.9194' },
+    'daejeon-busan': { startName:'대전역', startY:'36.3324', startX:'127.4346', endName:'부산역', endY:'35.1152', endX:'129.0403' },
+    'suwon-daegu': { startName:'수원역', startY:'37.2660', startX:'127.0000', endName:'대구 동성로', endY:'35.8690', endX:'128.5946' },
+};
+
+let routeData = null;
+
+function setPreset(key) {
+    const p = PRESETS[key];
+    Object.keys(p).forEach(k => { document.getElementById(k).value = p[k]; });
+}
+
+function setCategory(btn, cat, kw) {
+    document.querySelectorAll('.keyword-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('category').value = cat;
+    document.getElementById('keyword').value = kw;
+}
+
+function toggleRaw(id) {
+    document.getElementById(id).classList.toggle('open');
+}
+
+function setStatus(elId, type, text) {
+    const el = document.getElementById(elId);
+    el.className = 'status ' + type;
+    el.textContent = text;
+}
+
+function escapeText(str) {
+    return String(str || '');
+}
+
+function createPoiElement(poi, index) {
+    const item = document.createElement('div');
+    item.className = 'poi-item';
+
+    const nameDiv = document.createElement('div');
+    nameDiv.style.cssText = 'font-size:14px;font-weight:600;color:#222;';
+    nameDiv.textContent = (index + 1) + '. ' + escapeText(poi.name);
+    item.appendChild(nameDiv);
+
+    const addrDiv = document.createElement('div');
+    addrDiv.style.cssText = 'color:#888;margin-top:2px;';
+    addrDiv.textContent = escapeText(poi.roadName || poi.address);
+    item.appendChild(addrDiv);
+
+    // EV 충전기 정보
+    const fastTotal = parseInt(poi.fastChargerTotal) || 0;
+    const fastAvail = parseInt(poi.fastChargerAvailable) || 0;
+    const normalTotal = parseInt(poi.normalChargerTotal) || 0;
+    const normalAvail = parseInt(poi.normalChargerAvailable) || 0;
+
+    if (fastTotal > 0 || normalTotal > 0) {
+        const evDiv = document.createElement('div');
+        evDiv.style.cssText = 'margin-top:4px;font-size:12px;';
+        let evText = '';
+        if (fastTotal > 0) evText += '급속: ' + fastAvail + '/' + fastTotal + '대 가능  ';
+        if (normalTotal > 0) evText += '완속: ' + normalAvail + '/' + normalTotal + '대 가능';
+        evDiv.textContent = evText;
+        item.appendChild(evDiv);
+    }
+
+    // 충전기 상세
+    if (poi.evChargers && poi.evChargers.length > 0) {
+        const chDiv = document.createElement('div');
+        chDiv.style.cssText = 'margin-top:4px;font-size:11px;color:#666;';
+        const operators = new Set(poi.evChargers.map(function(c) { return c.operatorName; }));
+        const types = new Set(poi.evChargers.map(function(c) { return c.powerType; }).filter(Boolean));
+        chDiv.textContent = '운영: ' + Array.from(operators).join(', ') + ' | ' + Array.from(types).join(', ');
+        item.appendChild(chDiv);
+    }
+
+    const metaDiv = document.createElement('div');
+    metaDiv.style.cssText = 'color:#999;margin-top:4px;font-size:11px;';
+    let metaText = '경로거리: ' + (poi.radius || '-') + 'km';
+    metaText += ' | 좌표: ' + poi.latitude.toFixed(4) + ', ' + poi.longitude.toFixed(4);
+    metaDiv.textContent = metaText;
+    item.appendChild(metaDiv);
+
+    return item;
+}
+
+async function searchRoute() {
+    const btn = document.getElementById('btnRoute');
+    btn.disabled = true;
+    btn.textContent = '조회 중...';
+    document.getElementById('step1').className = 'step active';
+    setStatus('routeStatus', 'info', 'TMap 경로안내 API 호출 중...');
+
+    try {
+        const searchOption = document.querySelector('input[name="searchOption"]:checked').value;
+        const body = {
+            startX: document.getElementById('startX').value,
+            startY: document.getElementById('startY').value,
+            endX: document.getElementById('endX').value,
+            endY: document.getElementById('endY').value,
+            searchOption: searchOption,
+        };
+
+        const resp = await fetch('/api/route', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+
+        const data = await resp.json();
+        if (!resp.ok) {
+            setStatus('routeStatus', 'error', data.error + (data.detail ? ' - ' + data.detail : ''));
+            return;
+        }
+
+        routeData = data;
+
+        const distKm = (data.totalDistance / 1000).toFixed(1);
+        const timeH = Math.floor(data.totalTime / 3600);
+        const timeM = Math.floor((data.totalTime % 3600) / 60);
+
+        document.getElementById('routeStats').style.display = 'grid';
+        document.getElementById('statDist').textContent = distKm + ' km';
+        document.getElementById('statTime').textContent = timeH + '시간 ' + timeM + '분';
+        document.getElementById('statHighway').textContent = data.hasHighway ? 'YES' : 'NO';
+        document.getElementById('statHighway').style.color = data.hasHighway ? '#22c55e' : '#ef4444';
+        document.getElementById('statCoords').textContent = data.allCoordsCount + ' / ' + data.highwayCoordsCount;
+
+        const optionLabels = {'0':'추천','1':'무료','2':'최소시간','3':'무료우선','4':'고속도로우선','10':'최단거리','12':'이면도로회피'};
+        const optLabel = optionLabels[searchOption] || searchOption;
+        setStatus('routeStatus', 'success',
+            '경로 조회 완료 [' + optLabel + '] | 총 거리: ' + distKm + 'km | 고속도로: ' + (data.hasHighway ? '포함' : '미포함') +
+            ' | 좌표: 전체 ' + data.allCoordsCount + '개 / 고속도로 ' + data.highwayCoordsCount + '개'
+        );
+
+        // Show LineString (고속도로 있으면 고속도로, 없으면 전체)
+        document.getElementById('rawRoutePanel').hidden = false;
+        var displayLS = data.highwayLineString || data.allCoords.map(function(c) { return c[0] + ',' + c[1]; }).join('_');
+        document.getElementById('routeRaw').textContent =
+            (data.hasHighway ? '[고속도로 LineString]\n' : '[전체 경로 LineString]\n') +
+            displayLS.substring(0, 2000) + (displayLS.length > 2000 ? '\n... (truncated)' : '');
+
+        drawRoute(data);
+
+        document.getElementById('step1').className = 'step done';
+        document.getElementById('btnPoi').disabled = false;
+        document.getElementById('btnCombined').disabled = false;
+        if (!data.hasHighway) {
+            setStatus('routeStatus', 'info',
+                '경로 조회 완료 (고속도로 구간 없음) | 전체 경로 LineString으로 POI 검색 가능');
+        }
+
+    } catch (e) {
+        setStatus('routeStatus', 'error', '오류: ' + e.message);
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '경로 조회 (Step 1)';
+    }
+}
+
+function getLineString() {
+    if (routeData.highwayLineString) return routeData.highwayLineString;
+    // 고속도로 구간이 없으면 전체 경로 LineString 사용
+    return routeData.allCoords.map(function(c) { return c[0] + ',' + c[1]; }).join('_');
+}
+
+async function searchPoi() {
+    if (!routeData) return;
+
+    const btn = document.getElementById('btnPoi');
+    btn.disabled = true;
+    btn.textContent = '검색 중...';
+    document.getElementById('step2').className = 'step active';
+    setStatus('poiStatus', 'info', 'TMap POI 경로 반경 검색 API 호출 중...');
+
+    try {
+        const keyword = document.getElementById('keyword').value;
+        const radius = document.getElementById('radius').value;
+
+        const category = document.getElementById('category').value;
+        const direction = document.getElementById('direction').value;
+
+        const resp = await fetch('/api/poi-search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                lineString: getLineString(),
+                keyword: keyword,
+                category: category,
+                radius: radius,
+                direction: direction,
+                startX: document.getElementById('startX').value,
+                startY: document.getElementById('startY').value,
+                endX: document.getElementById('endX').value,
+                endY: document.getElementById('endY').value,
+            }),
+        });
+
+        const data = await resp.json();
+
+        // API 에러가 debug로 반환된 경우
+        if (data.error) {
+            const dbg = data.debug || {};
+            setStatus('poiStatus', 'error',
+                data.error +
+                '\n시도 결과: ' + (dbg.attempt1 || '-') + ' / ' + (dbg.attempt2 || '-') + ' / ' + (dbg.attempt3 || '-') +
+                '\n원본 좌표: ' + (dbg.originalPoints || '?') + '개 → 샘플링: ' + (dbg.sampledPoints || '?') + '개' +
+                '\nLineString: ' + (dbg.lineStringLength || '?') + ' chars' +
+                (data.detail ? '\n상세: ' + data.detail.substring(0, 200) : ''));
+            // 원본 응답도 표시
+            document.getElementById('poiResultPanel').hidden = false;
+            document.getElementById('poiCount').textContent = 'ERROR';
+            document.getElementById('poiList').replaceChildren();
+            document.getElementById('poiRaw').textContent = JSON.stringify(data, null, 2);
+            return;
+        }
+
+        // 좌표 분포 요약
+        var latMin = 999, latMax = -999;
+        data.results.forEach(function(p) {
+            if (p.latitude > 0) { latMin = Math.min(latMin, p.latitude); latMax = Math.max(latMax, p.latitude); }
+        });
+        var spread = (latMax - latMin).toFixed(4);
+
+        setStatus('poiStatus', 'success',
+            '"' + (category || keyword) + '" 검색 완료: ' + data.results.length + '건 (반경 ' + radius + 'km)' +
+            ' | 위도 범위: ' + latMin.toFixed(2) + '~' + latMax.toFixed(2) + ' (차이: ' + spread + ')' +
+            (spread < 0.1 ? ' ← 결과가 한곳에 몰려있음! 카테고리 C01(휴게소)로 시도해보세요' : ''));
+
+        document.getElementById('poiResultPanel').hidden = false;
+        document.getElementById('poiCount').textContent = data.results.length + '건';
+
+        const listEl = document.getElementById('poiList');
+        listEl.replaceChildren();
+        data.results.forEach(function(poi, i) {
+            listEl.appendChild(createPoiElement(poi, i));
+        });
+
+        document.getElementById('poiRaw').textContent = JSON.stringify(data.rawResponse, null, 2);
+
+        drawPoiMarkers(data.results);
+        document.getElementById('step2').className = 'step done';
+
+    } catch (e) {
+        setStatus('poiStatus', 'error', '오류: ' + e.message);
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'POI 검색 (Step 2)';
+    }
+}
+
+async function searchCombined() {
+    if (!routeData) return;
+
+    const btn = document.getElementById('btnCombined');
+    btn.disabled = true;
+    btn.textContent = '결합 검색 중...';
+    document.getElementById('step2').className = 'step active';
+    setStatus('poiStatus', 'info', '1/2: C01(휴게소) 검색 중...');
+
+    try {
+        const radius = document.getElementById('radius').value;
+        const direction = document.getElementById('direction').value;
+        const common = {
+            lineString: getLineString(),
+            radius: radius,
+            direction: direction,
+            startX: document.getElementById('startX').value,
+            startY: document.getElementById('startY').value,
+            endX: document.getElementById('endX').value,
+            endY: document.getElementById('endY').value,
+        };
+
+        // 1) C01 휴게소 검색
+        const resp1 = await fetch('/api/poi-search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({...common, category: 'C01', keyword: '휴게소'}),
+        });
+        const data1 = await resp1.json();
+        const restAreas = (data1.results || []);
+
+        setStatus('poiStatus', 'info', '2/2: C03(EV충전소) 검색 중... (휴게소 ' + restAreas.length + '건 발견)');
+
+        // 2) C03 EV충전소 검색
+        const resp2 = await fetch('/api/poi-search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({...common, category: 'C03', keyword: '충전소', radius: '5'}),
+        });
+        const data2 = await resp2.json();
+        const evStations = (data2.results || []);
+
+        // 3) 교차 매칭: 휴게소 1km 이내 충전소 매칭
+        var combined = [];
+        restAreas.forEach(function(ra) {
+            var matched = evStations.filter(function(ev) {
+                var dLat = ra.latitude - ev.latitude;
+                var dLon = ra.longitude - ev.longitude;
+                var dist = Math.sqrt(dLat * dLat + dLon * dLon) * 111;  // 대략 km 변환
+                return dist < 1.0;
+            });
+
+            combined.push({
+                name: ra.name,
+                address: ra.roadName || ra.address,
+                latitude: ra.latitude,
+                longitude: ra.longitude,
+                radius: ra.radius,
+                restArea: true,
+                hasCharger: matched.length > 0,
+                chargerCount: matched.length,
+                chargers: matched,
+                // 휴게소 자체에 EV 데이터가 있는 경우
+                fastChargerTotal: ra.fastChargerTotal,
+                fastChargerAvailable: ra.fastChargerAvailable,
+                normalChargerTotal: ra.normalChargerTotal,
+                normalChargerAvailable: ra.normalChargerAvailable,
+                evChargers: ra.evChargers || [],
+            });
+        });
+
+        // 충전소 있는 휴게소 우선 정렬
+        combined.sort(function(a, b) {
+            if (a.hasCharger && !b.hasCharger) return -1;
+            if (!a.hasCharger && b.hasCharger) return 1;
+            return 0;
+        });
+
+        var withCharger = combined.filter(function(c) { return c.hasCharger || parseInt(c.fastChargerTotal) > 0 || parseInt(c.normalChargerTotal) > 0; });
+
+        setStatus('poiStatus', 'success',
+            '결합 검색 완료 | 휴게소: ' + restAreas.length + '건 | EV충전소: ' + evStations.length + '건' +
+            ' | 충전소 있는 휴게소: ' + withCharger.length + '건');
+
+        // 결과 표시
+        document.getElementById('poiResultPanel').hidden = false;
+        document.getElementById('poiCount').textContent = combined.length + '건 (' + withCharger.length + '건 충전 가능)';
+
+        var listEl = document.getElementById('poiList');
+        listEl.replaceChildren();
+        combined.forEach(function(item, i) {
+            var div = document.createElement('div');
+            div.className = 'poi-item';
+            if (item.hasCharger || parseInt(item.fastChargerTotal) > 0 || parseInt(item.normalChargerTotal) > 0) {
+                div.style.borderColor = '#22c55e';
+                div.style.borderWidth = '2px';
+            }
+
+            var nameDiv = document.createElement('div');
+            nameDiv.style.cssText = 'font-size:14px;font-weight:600;color:#222;';
+            nameDiv.textContent = (i + 1) + '. ' + item.name + (item.hasCharger ? ' [EV 충전 가능]' : '');
+            div.appendChild(nameDiv);
+
+            var addrDiv = document.createElement('div');
+            addrDiv.style.cssText = 'color:#888;margin-top:2px;';
+            addrDiv.textContent = item.address;
+            div.appendChild(addrDiv);
+
+            // EV 정보 (휴게소 자체 데이터)
+            var fast = parseInt(item.fastChargerTotal) || 0;
+            var normal = parseInt(item.normalChargerTotal) || 0;
+            if (fast > 0 || normal > 0) {
+                var evDiv = document.createElement('div');
+                evDiv.style.cssText = 'margin-top:4px;font-size:12px;color:#22c55e;font-weight:600;';
+                var t = '';
+                if (fast > 0) t += '급속: ' + (item.fastChargerAvailable || 0) + '/' + fast + '대  ';
+                if (normal > 0) t += '완속: ' + (item.normalChargerAvailable || 0) + '/' + normal + '대';
+                evDiv.textContent = t;
+                div.appendChild(evDiv);
+            }
+
+            // 매칭된 충전소 정보
+            if (item.chargers && item.chargers.length > 0) {
+                var chDiv = document.createElement('div');
+                chDiv.style.cssText = 'margin-top:4px;font-size:11px;color:#666;';
+                var names = item.chargers.map(function(c) { return c.name; });
+                chDiv.textContent = '매칭 충전소: ' + names.join(', ');
+                div.appendChild(chDiv);
+            }
+
+            var metaDiv = document.createElement('div');
+            metaDiv.style.cssText = 'color:#999;margin-top:4px;font-size:11px;';
+            metaDiv.textContent = '경로거리: ' + (item.radius || '-') + 'km | 좌표: ' + item.latitude.toFixed(4) + ', ' + item.longitude.toFixed(4);
+            div.appendChild(metaDiv);
+
+            listEl.appendChild(div);
+        });
+
+        document.getElementById('poiRaw').textContent = JSON.stringify({
+            restAreas: data1,
+            evStations: data2,
+            combined: combined,
+        }, null, 2);
+
+        // 지도에 마커 표시
+        drawRoute(routeData);
+        combined.forEach(function(item) {
+            if (!item.latitude || !item.longitude) return;
+            var canvas = document.getElementById('mapCanvas');
+            var ctx = canvas.getContext('2d');
+            var p = coordToCanvas(item.longitude, item.latitude, canvas.width, canvas.height, 30);
+
+            ctx.beginPath();
+            ctx.arc(p[0], p[1], item.hasCharger ? 6 : 4, 0, Math.PI * 2);
+            ctx.fillStyle = item.hasCharger ? '#22c55e' : '#f59e0b';
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.font = '9px sans-serif';
+            ctx.fillStyle = '#333';
+            var label = item.name.length > 8 ? item.name.substring(0, 8) + '..' : item.name;
+            ctx.fillText(label, p[0] + 8, p[1] + 3);
+        });
+
+        document.getElementById('step2').className = 'step done';
+
+    } catch (e) {
+        setStatus('poiStatus', 'error', '오류: ' + e.message);
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '휴게소+충전소 결합 검색';
+    }
+}
+
+// ---- Simple Canvas Map ----
+let mapState = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+
+function coordToCanvas(lon, lat, w, h, pad) {
+    const x = pad + ((lon - mapState.minX) / (mapState.maxX - mapState.minX)) * (w - pad * 2);
+    const y = pad + ((mapState.maxY - lat) / (mapState.maxY - mapState.minY)) * (h - pad * 2);
+    return [x, y];
+}
+
+function drawRoute(data) {
+    const canvas = document.getElementById('mapCanvas');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height, PAD = 30;
+
+    document.getElementById('mapMsg').style.display = 'none';
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, W, H);
+
+    const all = data.allCoords;
+    if (!all.length) return;
+
+    const lons = all.map(function(c) { return c[0]; });
+    const lats = all.map(function(c) { return c[1]; });
+    mapState.minX = Math.min.apply(null, lons) - 0.05;
+    mapState.maxX = Math.max.apply(null, lons) + 0.05;
+    mapState.minY = Math.min.apply(null, lats) - 0.03;
+    mapState.maxY = Math.max.apply(null, lats) + 0.03;
+
+    // All route (gray)
+    ctx.beginPath();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 3;
+    all.forEach(function(c, i) {
+        const p = coordToCanvas(c[0], c[1], W, H, PAD);
+        i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]);
+    });
+    ctx.stroke();
+
+    // Highway route (green)
+    if (data.highwayCoords.length) {
+        ctx.beginPath();
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 4;
+        data.highwayCoords.forEach(function(c, i) {
+            const p = coordToCanvas(c[0], c[1], W, H, PAD);
+            i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]);
+        });
+        ctx.stroke();
+    }
+
+    // Start / End markers
+    drawMarker(ctx, coordToCanvas(all[0][0], all[0][1], W, H, PAD), '#3b82f6', '출발');
+    drawMarker(ctx, coordToCanvas(all[all.length-1][0], all[all.length-1][1], W, H, PAD), '#ef4444', '도착');
+
+    // Legend
+    ctx.font = '11px sans-serif';
+    ctx.fillStyle = '#cbd5e1'; ctx.fillRect(W-130, H-50, 12, 3);
+    ctx.fillStyle = '#999'; ctx.fillText('전체 경로', W-112, H-45);
+    ctx.fillStyle = '#22c55e'; ctx.fillRect(W-130, H-36, 12, 3);
+    ctx.fillStyle = '#999'; ctx.fillText('고속도로 구간', W-112, H-31);
+}
+
+function drawMarker(ctx, p, color, label) {
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], 8, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 8px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, p[0], p[1] + 3);
+    ctx.textAlign = 'start';
+}
+
+function drawPoiMarkers(pois) {
+    const canvas = document.getElementById('mapCanvas');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height, PAD = 30;
+
+    pois.forEach(function(poi) {
+        if (!poi.latitude || !poi.longitude) return;
+        const p = coordToCanvas(poi.longitude, poi.latitude, W, H, PAD);
+
+        ctx.beginPath();
+        ctx.moveTo(p[0], p[1] - 7);
+        ctx.lineTo(p[0] + 5, p[1]);
+        ctx.lineTo(p[0], p[1] + 7);
+        ctx.lineTo(p[0] - 5, p[1]);
+        ctx.closePath();
+        ctx.fillStyle = '#f59e0b';
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.font = '10px sans-serif';
+        ctx.fillStyle = '#92400e';
+        const name = poi.name.length > 10 ? poi.name.substring(0, 10) + '..' : poi.name;
+        ctx.fillText(name, p[0] + 7, p[1] + 3);
+    });
+
+    // Legend
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.moveTo(W-130, H-22); ctx.lineTo(W-124, H-18);
+    ctx.lineTo(W-130, H-14); ctx.lineTo(W-136, H-18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#999';
+    ctx.font = '11px sans-serif';
+    ctx.fillText('POI 결과', W-112, H-15);
+}
+</script>
+</body>
+</html>
